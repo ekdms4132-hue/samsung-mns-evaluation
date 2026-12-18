@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>삼성MNS 발표 평가 시스템</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+:root{--navy:#142b4a;--blue:#2364a5;--bg:#f3f6fa;--line:#dce4ed;--muted:#68788d;--green:#16845b}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);font-family:Arial,"Noto Sans KR",sans-serif;color:#182638}
+header{background:var(--navy);color:white;padding:22px max(20px,calc((100vw - 1100px)/2));display:flex;justify-content:space-between;align-items:center;gap:12px}
+header small{opacity:.75;letter-spacing:2px}header h1{font-size:23px;margin:5px 0 0}
+main{max-width:1100px;margin:28px auto;padding:0 18px}.tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:18px}
+button,.tab{border:0;border-radius:10px;padding:12px 16px;font-weight:700;cursor:pointer;background:#e5ebf2;color:#25364b}
+button.primary,.tab.active{background:var(--blue);color:white}button.dark{background:var(--navy);color:white}button.danger{background:#a93434;color:white}button:disabled{opacity:.45;cursor:not-allowed}
+.card{background:white;border:1px solid var(--line);border-radius:16px;padding:20px;margin:14px 0;box-shadow:0 5px 18px #1b35500a}
+h2{font-size:19px;margin:0 0 14px}.muted{color:var(--muted)}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px}
+input,select{width:100%;padding:12px;border:1px solid #cbd6e2;border-radius:9px;font-size:15px;margin:6px 0 12px}
+label{font-size:13px;font-weight:700;color:#46576b}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.score{font-size:38px;font-weight:800;color:var(--blue)}.rank{font-size:22px;font-weight:800;color:var(--blue);min-width:38px}
+.presenter{border:1px solid var(--line);padding:16px;border-radius:12px;background:#fff}
+.presenter h3{margin:0 0 6px}.bar{height:9px;background:#e9eef4;border-radius:99px;overflow:hidden;margin-top:10px}.bar span{display:block;height:100%;background:var(--blue)}
+.notice{padding:12px 14px;background:#edf4fb;border-radius:10px;color:#315575;font-size:14px}
+.hidden{display:none!important}.pill{font-size:12px;border-radius:99px;padding:5px 9px;background:#e9f5ef;color:var(--green);font-weight:700}
+footer{text-align:center;color:#8290a0;padding:30px;font-size:12px}
+@media(max-width:600px){header h1{font-size:19px}.card{padding:16px}.score{font-size:32px}}
+</style>
+</head>
+<body>
+<header><div><small>삼성MNS · 실시간 발표 평가</small><h1>삼성MNS 발표 평가 시스템</h1></div><span class="pill" id="connection">서버 연결하기 필요</span></header>
+<main>
+<div id="setup" class="card">
+<h2>서비스 서버 연결하기 설정</h2>
+<p class="muted">여러 휴대폰이 같은 투표 결과를 공유하려면 Supabase 프로젝트 연결이 필요합니다. 아래 값은 프로젝트의 공개 URL과 anon key입니다.</p>
+<label>Supabase 프로젝트 주소</label><input id="sbUrl" placeholder="https://xxxx.supabase.co">
+<label>Supabase 공개용 키(anon key)</label><input id="sbKey" placeholder="eyJ...">
+<button class="primary" id="connectBtn">서버 연결하기</button>
+<p class="muted" style="font-size:12px">입력한 연결 정보는 현재 브라우저에 저장됩니다. 관리자 메뉴 비밀키(service_role)는 절대 입력하지 마세요.</p>
+</div>
+<div id="app" class="hidden">
+<div class="tabs">
+<button class="tab active" data-tab="vote">직원 평가하기</button>
+<button class="tab" data-tab="results">실시간 순위</button>
+<button class="tab" data-tab="admin">관리자 메뉴</button>
+</div>
+<section id="vote" class="panel">
+<div class="card"><div class="row"><div><h2>발표 평가</h2><div class="muted" id="eventName">평가 정보를 불러오는 중입니다...</div></div><span class="pill" id="voteState">상태 확인 중</span></div></div>
+<div class="card" id="voteCard">
+<h2>평가할 발표자를 선택해 주세요</h2><div id="votePeople" class="grid"></div>
+<div id="scoreForm" class="hidden">
+<h2 id="selectedName"></h2><p class="muted">발표 내용을 종합적으로 평가해 0점부터 100점까지 입력해 주세요.</p>
+<label>종합 평가 점수</label><input id="score" type="number" min="0" max="100" step="1" placeholder="예: 90점">
+<button class="primary" id="submitVote">익명으로 점수 제출하기</button>
+<p id="voteMsg" class="muted"></p>
+</div></div>
+</section>
+<section id="results" class="panel hidden">
+<div class="card"><div class="row"><div><h2>실시간 발표 평가 결과</h2><div class="muted" id="resultEvent"></div></div><button class="dark" onclick="window.print()">결과 화면 인쇄</button></div><div id="ranking" class="grid"></div><p class="muted" style="font-size:12px">평균 점수가 높은 순서입니다. 동점자는 공동 순위이며, 참여 인원도 함께 표시됩니다.</p></div>
+</section>
+<section id="admin" class="panel hidden">
+<div class="card" id="loginCard"><h2>관리자 메뉴 관리자 로그인</h2><p class="muted">관리자 메뉴 계정은 Supabase Auth에서 먼저 생성해야 합니다.</p><label>관리자 이메일</label><input id="email" type="email"><label>비밀번호</label><input id="password" type="password"><button class="primary" id="loginBtn">관리자 로그인</button><p id="loginMsg" class="muted"></p></div>
+<div id="adminPanel" class="hidden">
+<div class="card"><div class="row"><h2>발표 평가 관리</h2><button id="logoutBtn">로그아웃</button></div>
+<label>평가 제목</label><input id="newEventName" placeholder="예: 2026년 하반기 발표 평가">
+<button class="primary" id="createEvent">새 평가 생성</button>
+<div class="row" style="margin-top:16px"><div><b id="adminEventTitle">진행 중인 평가가 없습니다.</b><div class="muted" id="adminEventStatus"></div></div><div><button id="openVoting" class="primary">평가 시작</button> <button id="closeVoting" class="danger">평가 마감</button></div></div>
+</div>
+<div class="card"><h2>발표자 등록</h2><label>발표자 이름</label><input id="presenterName" placeholder="이름을 입력해 주세요"><button class="primary" id="addPresenter">발표자 등록</button><div id="adminPeople"></div></div>
+</div>
+</section>
+</div>
+</main>
+<footer>삼성MNS 사내 발표 평가용 · 익명 평가 · 결과 실시간 반영</footer>
+<script>
+let sb=null, currentEvent=null, presenters=[], selected=null, channel=null, user=null;
+const $=id=>document.getElementById(id);
+const show=(id,on=true)=>$(id).classList.toggle('hidden',!on);
+function msg(id,t){$(id).textContent=t}
+function tab(name){document.querySelectorAll('.panel').forEach(x=>x.classList.add('hidden'));$(name).classList.remove('hidden');document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('active',x.dataset.tab===name));if(name==='results')loadResults()}
+document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>tab(b.dataset.tab));
+$('connectBtn').onclick=async()=>{
+ const url=$('sbUrl').value.trim(),key=$('sbKey').value.trim();
+ if(!url||!key)return alert('URL과 anon key를 입력해 주세요.');
+ localStorage.setItem('mns_sb_url',url);localStorage.setItem('mns_sb_key',key);
+ await connect(url,key);
+};
+async function connect(url,key){
+ try{
+ sb=window.supabase.createClient(url,key);
+ const {error}=await sb.from('events').select('id').limit(1);if(error)throw error;
+ show('setup',false);show('app',true);$('connection').textContent='서버 연결하기됨';$('connection').style.background='#e9f5ef';
+ await refresh();
+ sb.channel('mns-live').on('postgres_changes',{event:'*',schema:'public',table:'votes'},()=>{loadResults()})
+ .on('postgres_changes',{event:'*',schema:'public',table:'presenters'},()=>refresh())
+ .on('postgres_changes',{event:'*',schema:'public',table:'events'},()=>refresh()).subscribe();
+ }catch(e){alert('연결 실패: '+e.message)}
+}
+async function refresh(){
+ const {data,error}=await sb.from('events').select('*').eq('is_active',true).order('created_at',{ascending:false}).limit(1);
+ if(error){console.error(error);return}
+ currentEvent=data?.[0]||null;
+ $('eventName').textContent=currentEvent?currentEvent.title:'아직 생성된 평가가 없습니다.';
+ $('resultEvent').textContent=currentEvent?.title||'평가 없음';
+ $('voteState').textContent=currentEvent?(currentEvent.voting_open?'평가 진행 중':'평가 마감'):'평가 없음';
+ const {data:p}=currentEvent?await sb.from('presenters').select('*').eq('event_id',currentEvent.id).order('sort_order'): {data:[]};
+ presenters=p||[];renderVotePeople();renderAdminPeople();loadResults();
+ $('adminEventTitle').textContent=currentEvent?.title||'진행 중인 평가가 없습니다.';
+ $('adminEventStatus').textContent=currentEvent?(currentEvent.voting_open?'평가 진행 중':'평가 마감'):'';
+}
+function renderVotePeople(){
+ $('votePeople').innerHTML='';
+ presenters.forEach(p=>{const b=document.createElement('button');b.className='presenter';b.textContent=p.name;b.onclick=()=>{selected=p;show('scoreForm',true);$('selectedName').textContent=p.name+' 발표 평가';$('voteMsg').textContent='';$('score').value='';};$('votePeople').append(b)});
+ $('voteCard').querySelector('h2').textContent=currentEvent?.voting_open?'평가할 발표자를 선택해 주세요':'현재 투표가 진행 중이 아닙니다.';
+ $('votePeople').classList.toggle('hidden',!currentEvent?.voting_open);
+ if(!currentEvent?.voting_open)show('scoreForm',false);
+}
+$('submitVote').onclick=async()=>{
+ if(!selected||!currentEvent?.voting_open)return;
+ const n=Number($('score').value);if(!Number.isInteger(n)||n<0||n>100)return msg('voteMsg','0~100 사이의 정수 점수를 입력해 주세요.');
+ const tokenKey='mns_voter_'+currentEvent.id+'_'+selected.id;
+ let token=localStorage.getItem(tokenKey);if(!token){token=crypto.randomUUID();localStorage.setItem(tokenKey,token)}
+ $('submitVote').disabled=true;
+ const {error}=await sb.from('votes').insert({event_id:currentEvent.id,presenter_id:selected.id,score:n,voter_token:token});
+ $('submitVote').disabled=false;
+ if(error){msg('voteMsg',error.code==='23505'?'이 발표자에게는 이미 평가를 제출했습니다.':'제출하지 못했습니다: '+error.message);return}
+ msg('voteMsg','평가 점수가 익명으로 제출되었습니다. 참여해 주셔서 감사합니다!');show('scoreForm',false);
+};
+async function loadResults(){
+ if(!sb||!currentEvent)return;
+ const {data,error}=await sb.rpc('get_mns_results',{p_event_id:currentEvent.id});
+ if(error){$('ranking').textContent='결과 조회 오류: '+error.message;return}
+ const sorted=(data||[]).sort((a,b)=>Number(b.average_score)-Number(a.average_score));
+ $('ranking').innerHTML='';
+ sorted.forEach((r,i)=>{const d=document.createElement('div');d.className='presenter';d.innerHTML=`<div class="row"><div class="rank">${i+1}위</div><div style="flex:1"><h3></h3><div class="muted"></div><div class="bar"><span></span></div></div><div class="score"></div></div>`;d.querySelector('h3').textContent=r.presenter_name;d.querySelector('.muted').textContent=`투표 ${r.vote_count}명`;d.querySelector('.bar span').style.width=Math.max(0,Math.min(100,Number(r.average_score)))+'%';d.querySelector('.score').textContent=Number(r.average_score).toFixed(1);$('ranking').append(d)});
+ if(!sorted.length)$('ranking').textContent='아직 제출된 평가가 없습니다.';
+}
+async function renderAdminPeople(){
+ $('adminPeople').innerHTML='';
+ presenters.forEach(p=>{
+  const d=document.createElement('div');d.className='row';d.style.padding='10px 0';
+  const s=document.createElement('span');s.textContent=p.name;
+  const del=document.createElement('button');del.className='danger';del.textContent='삭제';
+  del.onclick=async()=>{
+   const ok=confirm(`'${p.name}' 발표자를 삭제할까요?\n\n삭제하면 이 발표자의 투표 기록과 평가 점수도 함께 영구 삭제됩니다. 복구할 수 없습니다.`);
+   if(!ok)return;
+   del.disabled=true;
+   const {error}=await sb.from('presenters').delete().eq('id',p.id).eq('event_id',currentEvent.id);
+   del.disabled=false;
+   if(error){alert('발표자 삭제에 실패했습니다: '+error.message);return;}
+   if(selected?.id===p.id){selected=null;show('scoreForm',false);}
+   await refresh();
+   alert('발표자가 삭제되었습니다.');
+  };
+  d.append(s,del);$('adminPeople').append(d);
+ });
+}
+$('loginBtn').onclick=async()=>{const {data,error}=await sb.auth.signInWithPassword({email:$('email').value,password:$('password').value});if(error)return msg('loginMsg',error.message);user=data.user;await checkAdmin()};
+async function checkAdmin(){
+ const {data,error}=await sb.from('mns_admins').select('user_id').eq('user_id',user.id).maybeSingle();
+ if(error||!data){msg('loginMsg','관리자 메뉴 권한이 등록되지 않은 계정입니다.');await sb.auth.signOut();return}
+ show('loginCard',false);show('adminPanel',true);msg('loginMsg','');refresh();
+}
+$('logoutBtn').onclick=async()=>{await sb.auth.signOut();user=null;show('loginCard',true);show('adminPanel',false)};
+$('createEvent').onclick=async()=>{
+ if(!user)return;const title=$('newEventName').value.trim();if(!title)return alert('평가 제목을 입력해 주세요.');
+ await sb.from('events').update({is_active:false}).eq('is_active',true);
+ const {error}=await sb.from('events').insert({title,is_active:true,voting_open:false});
+ if(error)alert(error.message);else{$('newEventName').value='';refresh()}
+};
+$('addPresenter').onclick=async()=>{if(!currentEvent)return alert('먼저 먼저 새 평가를 생성해 주세요.');const name=$('presenterName').value.trim();if(!name)return;const {error}=await sb.from('presenters').insert({event_id:currentEvent.id,name,sort_order:presenters.length+1});if(error)alert(error.message);else $('presenterName').value=''};
+$('openVoting').onclick=async()=>{if(currentEvent){const {error}=await sb.from('events').update({voting_open:true}).eq('id',currentEvent.id);if(error)alert(error.message);refresh()}};
+$('closeVoting').onclick=async()=>{if(currentEvent){const {error}=await sb.from('events').update({voting_open:false}).eq('id',currentEvent.id);if(error)alert(error.message);refresh()}};
+window.addEventListener('load',()=>{const u=localStorage.getItem('mns_sb_url'),k=localStorage.getItem('mns_sb_key');if(u&&k){$('sbUrl').value=u;$('sbKey').value=k;connect(u,k)}});
+</script>
+</body></html>
