@@ -1,0 +1,1 @@
+# samsung-mns-evaluation
